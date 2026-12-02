@@ -1,3 +1,5 @@
+pub mod retrieval;
+
 use std::fmt;
 
 /// The maximum number of chunks requested through the `/ask` contract.
