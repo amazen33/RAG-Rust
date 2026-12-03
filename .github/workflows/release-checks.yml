@@ -20,7 +20,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify version, changelog and bootstrap lock
+      - name: Test Cargo registry verification
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Verify version, changelog and Cargo registry lock
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           SKIP_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'changelog:skip') }}
