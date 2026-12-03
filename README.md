@@ -8,6 +8,8 @@ The in-process `retrieval::MemoryStore` indexes pre-redacted chunks, ranks them 
 
 `ingestion::ingest_chunks` accepts pre-redacted chunks and makes them searchable after a metadata-only audit acknowledgement. A failed audit preserves the store and attempts to record failure evidence. `ingestion::MemoryIngestionAudit` retains bounded audit evidence for offline development.
 
+`ingestion::ingest_document` splits pre-redacted documents before passing them through the same audit gate. It uses whitespace-aware windows with an 800-character limit and up to 120 characters of overlap. A complete privacy token stays in one chunk. Raw request size validation belongs at ingress before redaction expands tokens.
+
 The Rust build and the original RAG-Mesh reference tests are independent GitHub Actions jobs. The reference job uses a pinned upstream commit and installs its hash-locked test requirements.
 
 Run the same Rust checks locally with [rustup](https://rustup.rs/) installed.

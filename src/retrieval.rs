@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::num::NonZeroUsize;
 
-use crate::TopK;
+use crate::{TopK, privacy::is_privacy_token};
 
 const DEFAULT_CAPACITY: NonZeroUsize = NonZeroUsize::new(10_000).unwrap();
 
@@ -148,21 +148,6 @@ fn add_words(terms: &mut HashSet<String>, text: &str) {
             .filter(|word| !word.is_empty())
             .map(str::to_owned),
     );
-}
-
-fn is_privacy_token(candidate: &str) -> bool {
-    let Some((kind, digest)) = candidate
-        .strip_prefix("pii_")
-        .and_then(|token| token.rsplit_once("_v1_"))
-    else {
-        return false;
-    };
-    !kind.is_empty()
-        && kind
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-        && digest.len() == 32
-        && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn fold_for_search(text: &str) -> String {

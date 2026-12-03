@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::num::NonZeroUsize;
 
-use crate::retrieval::MemoryStore;
+use crate::{chunking::split_document, retrieval::MemoryStore};
 
 /// Server-issued correlation values and the digest carried by a source token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +80,7 @@ pub struct IngestionReceipt<R> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum IngestionError {
     EmptyBatch,
+    PrivacyTokenTooLong { characters: usize },
     BlankChunk { index: usize },
     OccupiedChunkId { index: usize },
     AuditUnavailable { failure_recorded: bool },
@@ -89,6 +90,10 @@ impl fmt::Display for IngestionError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyBatch => formatter.write_str("ingestion needs at least one chunk"),
+            Self::PrivacyTokenTooLong { characters } => write!(
+                formatter,
+                "privacy token has {characters} characters and exceeds the chunk limit"
+            ),
             Self::BlankChunk { index } => write!(formatter, "chunk {index} is blank"),
             Self::OccupiedChunkId { index } => {
                 write!(formatter, "chunk {index} is already indexed")
@@ -99,6 +104,28 @@ impl fmt::Display for IngestionError {
 }
 
 impl std::error::Error for IngestionError {}
+
+/// Split and ingest a pre-redacted document.
+///
+/// Callers apply raw request limits before redaction, which can expand the
+/// document. Chunks contain at most 800 Unicode characters and overlap by
+/// up to 120 characters. Complete privacy tokens stay within a chunk.
+pub fn ingest_document<A: IngestionAudit>(
+    store: &mut MemoryStore,
+    audit: &mut A,
+    context: IngestionContext,
+    text: &str,
+) -> Result<IngestionReceipt<A::Receipt>, IngestionError> {
+    let chunks = split_document(text).map_err(|token| IngestionError::PrivacyTokenTooLong {
+        characters: token.characters,
+    })?;
+    ingest_chunks(
+        store,
+        audit,
+        context,
+        chunks.into_iter().map(str::to_owned).collect(),
+    )
+}
 
 /// Ingest trusted, sanitized chunks after the audit sink acknowledges the batch.
 ///
