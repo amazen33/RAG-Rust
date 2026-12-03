@@ -1,3 +1,6 @@
+mod chunking;
+mod privacy;
+
 pub mod ingestion;
 pub mod retrieval;
 

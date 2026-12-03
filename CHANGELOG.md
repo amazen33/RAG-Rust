@@ -9,3 +9,4 @@
 - A checked `top_k` value for the first retrieval contract tests.
 - Bounded in-memory retrieval with term ranking, privacy-token matching, eviction, and removal by chunk ID.
 - Audited offline ingestion that preserves the retrieval store when an audit write fails.
+- Native document chunking with character-based limits, overlap, and complete privacy-token preservation.
