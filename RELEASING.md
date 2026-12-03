@@ -21,6 +21,10 @@ CI verifies the archive checksum, the packaged manifest, and each notice digest.
 
 Carry forward ADR-0049 when a crate or image is introduced. Block KEV findings regardless of fix status, fixable Criticals, new fixable Highs, and existing fixable Highs aged at least 14 days from first sighting. Retain lower and unfixed findings and evaluate them against the policy. Fail on missing or invalid scanner inputs. Retain the SBOM, scan result, advisory data timestamp, licence inventory, and build provenance for the exact deliverable. RustSec findings feed this evidence alongside OS and native-library coverage.
 
+For Cargo, release CI scans the exact union of candidate and base crate versions in one SHA-256-pinned OSV Scanner 2.6.0 invocation and evaluates the results with the CISA KEV catalogue. The workflow publishes scanner output, catalogue evidence, evaluation, and first-seen history. Only pushes to `main` save history. Identity follows the crate name and advisory aliases across version changes. A base containing external crates requires a valid history snapshot. If cache retention removes it, recover it from trusted post-merge evidence before admitting further dependencies.
+
+Record any owner-approved waiver in `security/cargo-advisory-exceptions.toml` using an `[[exceptions]]` entry with `name`, `version`, `advisory`, `severity`, `owner`, `approved_by`, `reason`, `created_on`, and `expires_on`. Fixable findings require `work_order`. Scope each decision to the exact crate version and advisory.
+
 ## Dev → Candidate → Stable
 
 | Stream | Evidence and authority |
