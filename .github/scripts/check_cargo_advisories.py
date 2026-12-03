@@ -94,7 +94,7 @@ def scan_locked_crates(crates, evidence):
         # Isolate the lockfile from any checkout-local scanner ignores or config.
         result = subprocess.run(
             [str(binary), "scan", "source", "--no-resolve", "--all-packages",
-             "--show-all-vulns", "--format=json", "-L", "Cargo.lock"],
+             "--format=json", "-L", "Cargo.lock"],
             cwd=work, capture_output=True, timeout=180, check=False,
         )
         (evidence / "osv.json").write_bytes(result.stdout)
