@@ -13,7 +13,11 @@ Follow the [RAG-Mesh release procedure](https://github.com/amazen33/omni-stream-
 
 Before adding the first crate, enable locked dependency checks for registry and git sources, approved licences and notices, advisories, and the 14-day release cooling window. Retain the effective policy, lockfile, tool versions, and evidence. Extend the dependency register to native libraries, base OS packages, service tiers, and separately governed model artifacts. Require exact owner-approved exceptions with rationale, expiry, and remediation tracking.
 
-Cargo applies the 14-day minimum during registry resolution. The release check verifies each locked crates.io version against its published SHA-256 and UTC publication timestamp and records evidence in the job log. External crate admission also requires the licence and advisory gates.
+Cargo applies the 14-day minimum during registry resolution. The release check verifies each locked crates.io version against its published SHA-256 and UTC publication timestamp and records evidence in the job log. External crate admission also requires licence verification and the advisory gate.
+
+Record owner-reviewed crate licences in `security/cargo-license-approvals.toml`. Replace the empty bootstrap list with `[[approvals]]` entries for reviewed artifacts. Each entry names `name`, `version`, `sha256`, the exact `manifest_license` and `manifest_license_file` values that are present in the archive, an `approved_license` choice, an `owner_decision` reference, and a `notices` table keyed by crate-relative paths with SHA-256 values. The owner reviews the SPDX choice and distribution obligations against the RAG-Mesh licence policy.
+
+CI verifies the archive checksum, the packaged manifest, and each notice digest. The notice inventory includes the manifest's licence file, conventional licence and notice filenames, and files under licence directories. Include other obligation-bearing files identified during review. CI logs the matching evidence for the locked artifact.
 
 Carry forward ADR-0049 when a crate or image is introduced. Block KEV findings regardless of fix status, fixable Criticals, new fixable Highs, and existing fixable Highs aged at least 14 days from first sighting. Retain lower and unfixed findings and evaluate them against the policy. Fail on missing or invalid scanner inputs. Retain the SBOM, scan result, advisory data timestamp, licence inventory, and build provenance for the exact deliverable. RustSec findings feed this evidence alongside OS and native-library coverage.
 

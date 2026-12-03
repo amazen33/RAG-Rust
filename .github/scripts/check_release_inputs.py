@@ -7,6 +7,7 @@ import re
 import subprocess
 import tomllib
 
+from cargo_licenses import LicenseCheckError, verify_license_approvals
 from cargo_registry import RegistryCheckError, verify_registry_lock
 
 
@@ -39,8 +40,14 @@ def main():
     except RegistryCheckError as error:
         raise SystemExit(f"Cargo registry check failed: {error}") from error
     print(json.dumps({"cargo_registry": evidence}, sort_keys=True))
+    try:
+        ledger = tomllib.loads(Path("security/cargo-license-approvals.toml").read_text(encoding="utf-8"))
+        licences = verify_license_approvals(evidence["verified_crates"], ledger)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError, LicenseCheckError) as error:
+        raise SystemExit(f"Cargo licence check failed: {error}") from error
+    print(json.dumps({"cargo_licences": licences}, sort_keys=True))
     if lock.get("package") != [{"name": package["name"], "version": version}]:
-        raise SystemExit("Complete licence and advisory checks before admitting external crates")
+        raise SystemExit("Complete advisory checks before admitting external crates")
 
     current = unreleased(Path("CHANGELOG.md").read_text(encoding="utf-8"))
     if current is None:
