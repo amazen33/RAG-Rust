@@ -77,6 +77,10 @@ impl MemoryStore {
         }
     }
 
+    pub(crate) fn contains_chunk_id(&self, id: &str) -> bool {
+        self.documents.contains_key(id)
+    }
+
     /// Remove a chunk by ID. Returns whether the chunk was present.
     pub fn remove(&mut self, id: &str) -> bool {
         if self.documents.remove(id).is_none() {

@@ -1,3 +1,4 @@
+pub mod ingestion;
 pub mod retrieval;
 
 use std::fmt;
