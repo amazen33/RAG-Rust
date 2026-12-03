@@ -1,0 +1,4 @@
+version = 1
+
+# Record exact owner decisions for the crate archives used by Cargo.lock.
+approvals = []

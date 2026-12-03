@@ -11,3 +11,4 @@
 - Audited offline ingestion that preserves the retrieval store when an audit write fails.
 - Native document chunking with character-based limits, overlap, and complete privacy-token preservation.
 - Cargo registry checks for exact locked sources, SHA-256 checksums, and the 14-day publication cutoff.
+- Exact owner licence decisions and bundled notice verification for locked crate archives.
