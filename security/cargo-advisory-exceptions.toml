@@ -1,0 +1,4 @@
+version = 1
+
+# Exceptions are scoped to the exact crate version and advisory, with owner approval and expiry.
+exceptions = []

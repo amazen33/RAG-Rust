@@ -15,6 +15,8 @@ jobs:
     name: release-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: cargo-release-checks-${{ github.ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,3 +29,36 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           SKIP_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'changelog:skip') }}
         run: python3 .github/scripts/check_release_inputs.py
+      - name: Exercise the pinned scanner on advisory workflow changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA" HEAD -- .github/scripts/cargo_advisory_policy.py .github/scripts/check_cargo_advisories.py .github/workflows/release-checks.yml)
+          if [ -n "$changed" ]; then
+            python3 .github/scripts/check_cargo_advisories.py --probe
+          fi
+      - name: Restore trusted Cargo advisory history
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rag-rust-advisory-state.json
+          key: cargo-advisory-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: cargo-advisory-history-v1-
+      - name: Check Cargo advisories
+        id: cargo-advisories
+        env:
+          CARGO_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: python3 .github/scripts/check_cargo_advisories.py
+      - name: Save Cargo advisory history on main
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-advisories.outputs.history_written == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rag-rust-advisory-state.json
+          key: cargo-advisory-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Retain Cargo advisory evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-advisory-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cargo-advisory-evidence/
+          if-no-files-found: ignore

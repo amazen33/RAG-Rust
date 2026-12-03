@@ -1,4 +1,4 @@
-"""Validate release inputs and the dependency-free bootstrap lock in CI."""
+"""Validate release inputs, Cargo registry evidence, and reviewed licences in CI."""
 
 import json
 import os
@@ -46,8 +46,6 @@ def main():
     except (OSError, UnicodeError, tomllib.TOMLDecodeError, LicenseCheckError) as error:
         raise SystemExit(f"Cargo licence check failed: {error}") from error
     print(json.dumps({"cargo_licences": licences}, sort_keys=True))
-    if lock.get("package") != [{"name": package["name"], "version": version}]:
-        raise SystemExit("Complete advisory checks before admitting external crates")
 
     current = unreleased(Path("CHANGELOG.md").read_text(encoding="utf-8"))
     if current is None:
@@ -62,7 +60,7 @@ def main():
         if current == previous or (previous is None and not current):
             raise SystemExit("Update [Unreleased] or use changelog:skip with a reason in the PR")
 
-    print(f"Release inputs and bootstrap lock validated for {version}")
+    print(f"Release inputs, Cargo registry and licence evidence validated for {version}")
 
 
 if __name__ == "__main__":
