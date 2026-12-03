@@ -10,3 +10,4 @@
 - Bounded in-memory retrieval with term ranking, privacy-token matching, eviction, and removal by chunk ID.
 - Audited offline ingestion that preserves the retrieval store when an audit write fails.
 - Native document chunking with character-based limits, overlap, and complete privacy-token preservation.
+- Cargo registry checks for exact locked sources, SHA-256 checksums, and the 14-day publication cutoff.

@@ -1,10 +1,13 @@
 """Validate release inputs and the dependency-free bootstrap lock in CI."""
 
+import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import tomllib
+
+from cargo_registry import RegistryCheckError, verify_registry_lock
 
 
 def git(*args):
@@ -31,8 +34,13 @@ def main():
         raise SystemExit("This version already has a stable tag; bump VERSION and Cargo.toml")
 
     lock = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))
+    try:
+        evidence = verify_registry_lock(lock, package["name"], version)
+    except RegistryCheckError as error:
+        raise SystemExit(f"Cargo registry check failed: {error}") from error
+    print(json.dumps({"cargo_registry": evidence}, sort_keys=True))
     if lock.get("package") != [{"name": package["name"], "version": version}]:
-        raise SystemExit("Introduce the dependency policy checks with the first additional crate")
+        raise SystemExit("Complete licence and advisory checks before admitting external crates")
 
     current = unreleased(Path("CHANGELOG.md").read_text(encoding="utf-8"))
     if current is None:
