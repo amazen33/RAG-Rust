@@ -36,7 +36,7 @@ jobs:
         run: |
           changed=$(git diff --name-only "$BASE_SHA" HEAD -- .github/scripts/cargo_advisory_policy.py .github/scripts/check_cargo_advisories.py .github/workflows/release-checks.yml)
           if [ -n "$changed" ]; then
-            python3 .github/scripts/check_cargo_advisories.py --probe --evidence "$RUNNER_TEMP/cargo-advisory-evidence/probe"
+            python3 .github/scripts/check_cargo_advisories.py --probe
           fi
       - name: Restore trusted Cargo advisory history
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -48,10 +48,7 @@ jobs:
         id: cargo-advisories
         env:
           CARGO_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-        run: |
-          python3 .github/scripts/check_cargo_advisories.py \
-            --state "$RUNNER_TEMP/rag-rust-advisory-state.json" \
-            --evidence "$RUNNER_TEMP/cargo-advisory-evidence"
+        run: python3 .github/scripts/check_cargo_advisories.py
       - name: Save Cargo advisory history on main
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-advisories.outputs.history_written == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

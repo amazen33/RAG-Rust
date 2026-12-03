@@ -57,8 +57,8 @@ class CargoAdvisoryTests(unittest.TestCase):
         result, _ = decide(finding("low", ()), catalogue=kev)
         self.assertEqual(result["block_reason"], "CISA KEV")
         self.assertTrue(result["blocked"])
-        with self.assertRaisesRegex(AdvisoryError, "invalid CISA KEV catalogue"):
-            decide(finding(), catalogue={**kev, "count": 2})
+        self.assertRaisesRegex(AdvisoryError, "invalid CISA KEV catalogue", decide, finding(),
+                               catalogue={**kev, "count": 2})
 
     def test_aging_survives_alias_and_crate_version_changes(self):
         base = finding(version="1.2.0", aliases=[RUSTSEC])
@@ -75,8 +75,7 @@ class CargoAdvisoryTests(unittest.TestCase):
         self.assertFalse(result["blocked"])
         self.assertEqual(history["first_seen"]["sample-crate"][CVE], NOW.isoformat())
         bad_history = {"version": 1, "first_seen": {"sample-crate": {CVE: "2026-12-04"}}}
-        with self.assertRaisesRegex(AdvisoryError, "future first-seen date"):
-            decide(finding(), state=bad_history)
+        self.assertRaisesRegex(AdvisoryError, "future first-seen date", decide, finding(), state=bad_history)
 
     def test_only_applies_an_exact_owner_approved_unexpired_exception(self):
         exception = {
@@ -87,18 +86,18 @@ class CargoAdvisoryTests(unittest.TestCase):
         self.assertFalse(decide(finding(), exceptions={"version": 1, "exceptions": [exception]})[0]["blocked"])
         self.assertTrue(decide(finding(version="1.2.4"), exceptions={"version": 1, "exceptions": [exception]})[0]["blocked"])
         for update in [{"work_order": ""}, {"approved_by": "automatic"}, {"expires_on": "2027-02-02"}]:
-            with self.subTest(update=update), self.assertRaises(AdvisoryError):
-                decide(finding(), exceptions={"version": 1, "exceptions": [{**exception, **update}]})
+            with self.subTest(update=update):
+                invalid = {"version": 1, "exceptions": [{**exception, **update}]}
+                self.assertRaises(AdvisoryError, decide, finding(), exceptions=invalid)
 
     def test_requires_coverage_of_vulnerable_and_unaffected_lock_entries(self):
         expected = {("sample-crate", "1.2.3"), ("unaffected", "1.0.0")}
         self.assertEqual(parse_scan(scanner_output(), expected, 1), [finding()])
-        with self.assertRaisesRegex(AdvisoryError, "did not cover"):
-            parse_scan(scanner_output(include_clean=False), expected, 1)
-        with self.assertRaisesRegex(AdvisoryError, "unexpected or duplicate"):
-            parse_scan(scanner_output(), {("sample-crate", "1.2.3")}, 1)
-        with self.assertRaisesRegex(AdvisoryError, "invalid OSV scanner JSON"):
-            parse_scan({}, expected, 0)
+        self.assertRaisesRegex(AdvisoryError, "did not cover", parse_scan, scanner_output(include_clean=False),
+                               expected, 1)
+        self.assertRaisesRegex(AdvisoryError, "unexpected or duplicate", parse_scan, scanner_output(),
+                               {("sample-crate", "1.2.3")}, 1)
+        self.assertRaisesRegex(AdvisoryError, "invalid OSV scanner JSON", parse_scan, {}, expected, 0)
 
     def test_fix_must_end_an_affected_interval_of_the_locked_version(self):
         advisory = {"affected": [

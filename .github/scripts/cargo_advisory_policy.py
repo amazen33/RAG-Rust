@@ -8,7 +8,7 @@ from cargo_registry import CRATE_NAME, CRATE_VERSION
 
 LEVELS = ("unknown", "negligible", "low", "medium", "high", "critical")
 ADVISORY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-CVE_ID = re.compile(r"CVE-[0-9]{4}-[0-9]{4,}")
+CVE_ID = re.compile(r"CVE-\d{4}-\d{4,}", re.ASCII)
 
 
 class AdvisoryError(ValueError):
@@ -44,6 +44,22 @@ def semver(value):
     return tuple(map(int, base.split("."))), not prerelease, parts
 
 
+def range_fixes(events, locked):
+    applies = False
+    for event in events:
+        if not isinstance(event, dict) or len(event) != 1:
+            raise AdvisoryError("invalid crates.io advisory range event")
+        kind, value = next(iter(event.items()))
+        if kind == "introduced":
+            applies = value == "0" or semver(value) <= locked
+            continue
+        if kind not in {"fixed", "last_affected", "limit"}:
+            raise AdvisoryError("unrecognized crates.io advisory range event")
+        if kind == "fixed" and applies and locked < semver(value):
+            yield value
+        applies = False
+
+
 def patched_releases(advisory, name, version):
     locked = semver(version)
     fixes = set()
@@ -52,21 +68,8 @@ def patched_releases(advisory, name, version):
         if (package.get("name"), package.get("ecosystem")) != (name, "crates.io"):
             continue
         for history in affected.get("ranges", []):
-            if history.get("type") not in {"SEMVER", "ECOSYSTEM"}:
-                continue
-            applies = False
-            for event in history["events"]:
-                if not isinstance(event, dict) or len(event) != 1:
-                    raise AdvisoryError("invalid crates.io advisory range event")
-                kind, value = next(iter(event.items()))
-                if kind == "introduced":
-                    applies = value == "0" or semver(value) <= locked
-                    continue
-                if kind not in {"fixed", "last_affected", "limit"}:
-                    raise AdvisoryError("unrecognized crates.io advisory range event")
-                if kind == "fixed" and applies and locked < semver(value):
-                    fixes.add(value)
-                applies = False
+            if history.get("type") in {"SEMVER", "ECOSYSTEM"}:
+                fixes.update(range_fixes(history["events"], locked))
     return fixes
 
 
@@ -162,6 +165,16 @@ def parse_scan(raw, expected, exit_code):
     return findings
 
 
+def read_first_seen(stamp, today):
+    try:
+        first_seen = date.fromisoformat(stamp)
+    except (TypeError, ValueError) as error:
+        raise AdvisoryError("invalid first-seen date") from error
+    if first_seen > today:
+        raise AdvisoryError("future first-seen date")
+    return first_seen
+
+
 def read_history(state, today):
     values = state.get("first_seen") if isinstance(state, dict) else None
     if not isinstance(values, dict) or state.get("version") != 1:
@@ -174,14 +187,28 @@ def read_history(state, today):
         for identifier, stamp in entries.items():
             if not ADVISORY_ID.fullmatch(identifier):
                 raise AdvisoryError("invalid advisory identifier in history")
-            try:
-                first_seen = date.fromisoformat(stamp)
-            except (TypeError, ValueError) as error:
-                raise AdvisoryError("invalid first-seen date") from error
-            if first_seen > today:
-                raise AdvisoryError("future first-seen date")
-            history[name][identifier] = first_seen
+            history[name][identifier] = read_first_seen(stamp, today)
     return history
+
+
+def exception_key(row, today):
+    name, version, advisory = row["name"], row["version"], row["advisory"]
+    level = row["severity"]
+    created = date.fromisoformat(row["created_on"])
+    expires = date.fromisoformat(row["expires_on"])
+    maximum = {"critical": 30, "high": 60}.get(level, 90)
+    if not (created <= today <= expires and (expires - created).days <= maximum):
+        raise AdvisoryError("expired or invalid advisory exception")
+    if (
+        not CRATE_NAME.fullmatch(name)
+        or not CRATE_VERSION.fullmatch(version)
+        or not ADVISORY_ID.fullmatch(advisory)
+        or level not in LEVELS
+        or row.get("approved_by") != "amazen33"
+        or not all(isinstance(row.get(field), str) and row[field].strip() for field in ("owner", "reason"))
+    ):
+        raise AdvisoryError("advisory exception needs exact scope and owner approval")
+    return name, version, advisory
 
 
 def read_exceptions(ledger, today):
@@ -191,27 +218,11 @@ def read_exceptions(ledger, today):
     exceptions = {}
     for row in rows:
         try:
-            name, version, advisory = row["name"], row["version"], row["advisory"]
-            level = row["severity"]
-            created = date.fromisoformat(row["created_on"])
-            expires = date.fromisoformat(row["expires_on"])
-            maximum = {"critical": 30, "high": 60}.get(level, 90)
-            if not (created <= today <= expires and (expires - created).days <= maximum):
-                raise AdvisoryError("expired or invalid advisory exception")
-            if (
-                not CRATE_NAME.fullmatch(name)
-                or not CRATE_VERSION.fullmatch(version)
-                or not ADVISORY_ID.fullmatch(advisory)
-                or level not in LEVELS
-                or row.get("approved_by") != "amazen33"
-                or not all(isinstance(row.get(field), str) and row[field].strip() for field in ("owner", "reason"))
-            ):
-                raise AdvisoryError("advisory exception needs exact scope and owner approval")
+            key = exception_key(row, today)
         except AdvisoryError:
             raise
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise AdvisoryError("malformed Cargo advisory exception") from error
-        key = (name, version, advisory)
         if key in exceptions:
             raise AdvisoryError("duplicate Cargo advisory exception")
         exceptions[key] = row
@@ -233,6 +244,22 @@ def reason_to_block(finding, kev, introduced, age):
     return None
 
 
+def matching_exception(finding, exceptions):
+    name, version = finding["name"], finding["version"]
+    keys = [(name, version, alias) for alias in finding["aliases"]]
+    matches = [exceptions[key] for key in keys if key in exceptions]
+    if len(matches) > 1:
+        raise AdvisoryError("multiple exceptions match the same Cargo finding")
+    if not matches:
+        return None
+    [exception] = matches
+    work_order = exception.get("work_order")
+    has_remediation = isinstance(work_order, str) and bool(work_order.strip())
+    if exception["severity"] != finding["severity"] or (finding["fixed_versions"] and not has_remediation):
+        raise AdvisoryError("Cargo advisory exception needs matching severity and a remediation work order when fixable")
+    return exception
+
+
 def evaluate(current, baseline, catalogue, state, ledger, today):
     kev_ids = kev_identifiers(catalogue)
     history = read_history(state, today)
@@ -241,7 +268,7 @@ def evaluate(current, baseline, catalogue, state, ledger, today):
     evaluated = []
 
     for finding in current:
-        name, version, aliases = finding["name"], finding["version"], finding["aliases"]
+        name, aliases = finding["name"], finding["aliases"]
         known_dates = history.setdefault(name, {})
         first_seen = min((known_dates[alias] for alias in aliases if alias in known_dates), default=today)
         for alias in aliases:
@@ -249,17 +276,7 @@ def evaluate(current, baseline, catalogue, state, ledger, today):
         introduced = not any((name, alias) in previous for alias in aliases)
         kev = bool(kev_ids.intersection(aliases))
         reason = reason_to_block(finding, kev, introduced, (today - first_seen).days)
-        matches = [exceptions[(name, version, alias)] for alias in aliases if (name, version, alias) in exceptions]
-        if len(matches) > 1:
-            raise AdvisoryError("multiple exceptions match the same Cargo finding")
-        exception = matches[0] if matches else None
-        if exception:
-            work_order = exception.get("work_order")
-            has_remediation = isinstance(work_order, str) and bool(work_order.strip())
-            if exception["severity"] != finding["severity"] or (finding["fixed_versions"] and not has_remediation):
-                raise AdvisoryError(
-                    "Cargo advisory exception needs matching severity and a remediation work order when fixable"
-                )
+        exception = matching_exception(finding, exceptions)
         evaluated.append({
             **finding,
             "first_seen": first_seen.isoformat(),

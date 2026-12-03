@@ -1,4 +1,4 @@
-"""Scan the candidate and base Cargo lockfiles together under ADR-0049."""
+"""Scan the candidate and base Cargo lockfiles under ADR-0049 using RUNNER_TEMP."""
 
 import argparse
 from datetime import UTC, datetime
@@ -20,6 +20,7 @@ from cargo_registry import CRATES_IO_SOURCE, LockedCrate, read_crates
 
 
 SCANNER_VERSION = "2.6.0"
+LOCKFILE = "Cargo.lock"
 SCANNERS = {
     "linux": ("osv-scanner_linux_amd64", "ca69b3d3cd08f889a49dc0a383122f71cc528b83803671df5fd874d97485b108"),
     "win32": ("osv-scanner_windows_amd64.exe", "e0ed7644118b717b028c249ee9d3515024e55e8510747ca08906eb96765354d6"),
@@ -56,7 +57,7 @@ def base_lock(ref):
         raise AdvisoryError("Cargo advisory baseline must be a full commit SHA")
     if ref == "0" * 40:
         ref = git("rev-parse", "origin/main").strip()
-    return ref, load_lock(git("show", f"{ref}:Cargo.toml"), git("show", f"{ref}:Cargo.lock"))
+    return ref, load_lock(git("show", f"{ref}:Cargo.toml"), git("show", f"{ref}:{LOCKFILE}"))
 
 
 def write_scan_lock(path, crates):
@@ -81,7 +82,7 @@ def scan_locked_crates(crates, evidence):
     url = f"https://github.com/google/osv-scanner/releases/download/v{SCANNER_VERSION}/{asset}"
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        lock = work / "Cargo.lock"
+        lock = work / LOCKFILE
         write_scan_lock(lock, crates)
         shutil.copyfile(lock, evidence / "scanned-Cargo.lock")
         binary = work / asset
@@ -94,7 +95,7 @@ def scan_locked_crates(crates, evidence):
         # Isolate the lockfile from any checkout-local scanner ignores or config.
         result = subprocess.run(
             [str(binary), "scan", "source", "--no-resolve", "--all-packages",
-             "--format=json", "-L", "Cargo.lock"],
+             "--format=json", "-L", LOCKFILE],
             cwd=work, capture_output=True, timeout=180, check=False,
         )
         (evidence / "osv.json").write_bytes(result.stdout)
@@ -133,7 +134,8 @@ def probe_scanner(evidence):
 def run_check(state_path, evidence):
     observed_at = datetime.now(UTC)
     evidence.mkdir(parents=True, exist_ok=True)
-    current = load_lock(Path("Cargo.toml").read_text(encoding="utf-8"), Path("Cargo.lock").read_text(encoding="utf-8"))
+    lockfile = Path(LOCKFILE)
+    current = load_lock(Path("Cargo.toml").read_text(encoding="utf-8"), lockfile.read_text(encoding="utf-8"))
     ledger = tomllib.loads(Path("security/cargo-advisory-exceptions.toml").read_text(encoding="utf-8"))
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else EMPTY_HISTORY
     ref, previous = (None, {})
@@ -154,7 +156,7 @@ def run_check(state_path, evidence):
     blocked = sum(finding["blocked"] for finding in evaluated)
     report = {
         "observed_at": observed_at.isoformat(),
-        "head_lock_sha256": fingerprint(Path("Cargo.lock")),
+        "head_lock_sha256": fingerprint(lockfile),
         "base_commit": ref,
         "scanner": scanner,
         "kev": kev_metadata,
@@ -175,17 +177,17 @@ def run_check(state_path, evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--state", type=Path)
-    parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--probe", action="store_true")
     args = parser.parse_args()
-    if not args.probe and args.state is None:
-        parser.error("--state is required for an admission check")
     try:
+        runner_temp = Path(os.environ["RUNNER_TEMP"])
+        if not runner_temp.is_absolute() or not runner_temp.is_dir():
+            raise AdvisoryError("RUNNER_TEMP must be an existing absolute directory")
+        evidence = runner_temp / "cargo-advisory-evidence"
         if args.probe:
-            probe_scanner(args.evidence)
+            probe_scanner(evidence / "probe")
             return
-        blocked = run_check(args.state, args.evidence)
+        blocked = run_check(runner_temp / "rag-rust-advisory-state.json", evidence)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit(f"Cargo advisory check failed: {error}") from error
     if blocked:
